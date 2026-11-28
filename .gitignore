@@ -21,11 +21,26 @@ Thumbs.db
 # Тооцооны дүрэм ба өгөгдлийн хамрах хүрээг docs/codebook.md-д нэгтгэсэн.
 /*.md
 !/README.md
+# 5-р долоо хоногийн нийтлэх арга зүй, үр дүн (бусад WEEK5_*.md локал)
+!/WEEK5_RESEARCH_METHOD.md
+!/WEEK5_PHASE3_REPORT.md
 /.claude/
 
 # Туршилт (кодыг js/-д нэгтгэсэн), тайлан ба screenshot
 /experiments/
-/reports/
+# reports/: зөвхөн 5-р долоо хоногийн 4 CSV ба судалгааны 3 графикийг нийтэлнэ
+/reports/*
+!/reports/week5/
+/reports/week5/*
+!/reports/week5/research_results.csv
+!/reports/week5/term_comparison.csv
+!/reports/week5/min_max_comparison.csv
+!/reports/week5/inflation_analysis.csv
+!/reports/week5/figures/
+/reports/week5/figures/*
+!/reports/week5/figures/SA1_net_income.png
+!/reports/week5/figures/SA2_term_comparison.png
+!/reports/week5/figures/SA4_real_return.png
 
 # Өгөгдөл цуглуулалтын ажлын тэмдэглэл (локал судалгааны нотолгоо)
 /data/CHANGELOG.md

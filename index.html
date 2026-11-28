@@ -143,9 +143,10 @@
             <div class="section__head">
               <h2 class="title-with-icon">
                 <svg class="title-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V12M10 20V6M15 20v-9M20 20V9M3 21h18"></path></svg>
-                <span id="bars-title">Банкуудын цэвэр өгөөж</span>
+                <span id="bars-title">Банкуудын цэвэр орлого (₮)</span>
               </h2>
               <span id="bars-demo" class="badge badge--demo" hidden>DEMO</span>
+              <button id="bars-all" class="btn btn--ghost btn--small section__action" type="button" aria-pressed="false" aria-controls="ranking-chart-box" hidden>Бүх банк</button>
             </div>
             <figure class="chart-figure">
               <div class="chart-box" id="ranking-chart-box">
@@ -207,21 +208,13 @@
         </section>
       </details>
 
-      <details class="panel acc" id="matrix-acc">
-        <summary class="acc__summary"><span class="acc__title">Бүх хугацааны хүүгийн хүснэгт</span><span class="acc__hint">1–24 сар · CSV татах боломжтой</span></summary>
-        <section class="acc__body" aria-labelledby="matrix-title" id="matrix">
-          <div class="section__head"><h2 id="matrix-title">Хүүгийн бүрэн хүснэгт · 1–24 сар</h2></div>
+      <section class="panel section term-compare" aria-labelledby="term-compare-title" id="term-compare-section">
+        <div id="term-compare" class="section">
+          <div class="section__head"><h2 id="term-compare-title">Хадгаламжийн хугацааны нэгдсэн харьцуулалт</h2></div>
           <div class="empty-state" role="status"><strong>Ачаалж байна…</strong>Өгөгдлийг уншиж байна.</div>
-        </section>
-      </details>
-
-      <details class="panel acc" id="quality-acc">
-        <summary class="acc__summary"><span class="acc__title">Өгөгдлийн чанар ба баталгаажуулалт</span><span class="acc__hint">эх үүсвэр · CSV шалгалт · тулгалт · эх сурвалжийн нотолгоо</span></summary>
-        <section class="acc__body" aria-labelledby="quality-title" id="quality">
-          <h2 id="quality-title" class="sr-only">Өгөгдлийн чанар ба баталгаажуулалт</h2>
-          <div class="empty-state" role="status"><strong>Ачаалж байна…</strong>Өгөгдлийг уншиж байна.</div>
-        </section>
-      </details>
+        </div>
+        <div id="real-summary" class="real-summary" hidden></div>
+      </section>
 
       <details class="panel acc" id="methodology-acc">
         <summary class="acc__summary"><span class="acc__title">Аргачлал ба эх сурвалж</span><span class="acc__hint">тооцооны дүрэм, хууль эрх зүй, албан холбоосууд</span></summary>

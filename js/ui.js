@@ -290,8 +290,11 @@ export function renderFeatured(container, entry, state) {
       el('span', { class: 'feat-infl__label', text: 'Бодит ашиг / алдагдал' }),
       el('span', { class: `feat-infl__value ${signClass(o.realGainLoss)}`.trim(), text: signArrow(o.realGainLoss) + formatMNT(o.realGainLoss, { signed: true }) })),
     el('div', { class: 'feat-infl__item' },
-      el('span', { class: 'feat-infl__label', text: 'Бодит өгөөж' }),
-      el('span', { class: `feat-infl__value ${signClass(o.realReturn)}`.trim(), text: signArrow(o.realReturn) + formatPercentFromFraction(o.realReturn, { signed: true }) })));
+      el('span', { class: 'feat-infl__label', text: 'Бодит өгөөж (хугацааны нийт)' }),
+      el('span', { class: `feat-infl__value ${signClass(o.realReturn)}`.trim(), text: signArrow(o.realReturn) + formatPercentFromFraction(o.realReturn, { signed: true }) })),
+    el('div', { class: 'feat-infl__item' },
+      el('span', { class: 'feat-infl__label', text: 'Бодит өгөөж (жилчилсэн)' }),
+      el('span', { class: `feat-infl__value ${signClass(o.realAnnualized)}`.trim(), text: signArrow(o.realAnnualized) + formatPercentFromFraction(o.realAnnualized, { signed: true }) })));
 
   container.replaceChildren(
     el('div', { class: `feat-hero${showInflation ? ' feat-hero--infl' : ''}` },
@@ -373,6 +376,95 @@ export function renderFeatured(container, entry, state) {
 
 /** Open/closed state of «Нөхцөл ба эх сурвалж», kept across re-renders (collapsed by default). */
 let featDetailsOpen = false;
+
+// ---------------------------------------------------------------- term comparison (Week 5 final UI)
+
+const termBanks = (side, cls) => el('div', { class: `tc-side ${cls}` },
+  el('ul', { class: 'tc-banks' }, side.banks.map((b) => el('li', {}, bankName(b.bank, 20, el('span', { class: 'tc-bank', text: b.bank.name }))))),
+  el('span', { class: 'tc-amount', text: formatMNT(side.net) }));
+
+/**
+ * «Хадгаламжийн хугацааны нэгдсэн харьцуулалт»: four rows (3/6/12/24 сар) from
+ * `termComparison()`; the calculator's term row is highlighted.
+ */
+export function renderTermCompare(container, model, { selectedMonths, startText, onExport }) {
+  const method = model.methods.length === 0 ? '—'
+    : model.methods.map((m) => (m === 'ACT/365' && model.illustrative ? 'ACT/365 (жишээ тооцоо)' : m)).join(', ');
+  const head = el('div', { class: 'section__head' },
+    el('h2', { id: 'term-compare-title', class: 'title-with-icon' }, icon('calendar', 'title-icon'),
+      el('span', { text: 'Хадгаламжийн хугацааны нэгдсэн харьцуулалт' })),
+    exportButton('CSV татах — 3, 6, 12, 24 сарын харьцуулалт', onExport));
+  const sub = el('p', { class: 'section__sub tc-sub' },
+    `Үндсэн дүн ${formatMNT(model.principal)} · татвар ${Math.round(model.taxRate * 100)}% · тооцооллын арга ${method} · эхлэх огноо ${startText}`);
+
+  const rows = model.rows.map((r) => {
+    const selected = r.months === selectedMonths;
+    const term = el('th', { scope: 'row', class: 'tc-term' },
+      el('strong', { text: `${r.months} сар` }),
+      el('span', { class: 'tc-count', text: `${r.covered}/${r.totalBanks} банк` }));
+    if (r.empty) {
+      return el('tr', { class: selected ? 'is-selected' : '' }, term,
+        el('td', { colspan: '3', class: 'tc-empty' }, el('strong', { text: 'Харьцуулах санал байхгүй' }),
+          ' — энэ хугацаанд эрэмбэд орох шаардлага хангасан хүү алга.'));
+    }
+    return el('tr', { class: selected ? 'is-selected' : '' }, term,
+      el('td', {}, termBanks(r.max, 'tc-side--max')),
+      el('td', {}, termBanks(r.min, 'tc-side--min')),
+      el('td', { class: 'tc-diff' },
+        el('span', { class: 'tc-amount', text: formatMNT(r.diff) }),
+        r.diffPercent != null && el('span', { class: 'tc-count', text: `${formatPercent(r.diffPercent)} (MIN-ээс)` })));
+  });
+
+  container.replaceChildren(head, sub,
+    el('div', { class: 'table-wrap', tabindex: '0', role: 'region', 'aria-labelledby': 'term-compare-title' },
+      el('table', { class: 'term-table' },
+        el('thead', {}, el('tr', {},
+          el('th', { scope: 'col', text: 'Хугацаа' }),
+          el('th', { scope: 'col', text: 'Хамгийн өндөр цэвэр орлого' }),
+          el('th', { scope: 'col', text: 'Хамгийн бага цэвэр орлого' }),
+          el('th', { scope: 'col', text: 'Зөрүү' }))),
+        el('tbody', {}, rows))),
+    el('p', { class: 'tc-note', text: 'Цэвэр орлого = 10%-ийн татварын дараах хүүгийн орлого. Зөрүү = хамгийн өндөр − хамгийн бага. Тэнцүү орлоготой банкуудыг бүгдийг харуулна. Эрэмбэд ороогүй банк (хүү зарлаагүй, нийлмэл хүү, тусгай нөхцөл) хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
+}
+
+/** «Инфляц ба бодит өгөөж»: shown only while «Инфляц тооцох» is on (no empty space otherwise). */
+export function renderRealSummary(container, model, { enabled }) {
+  container.hidden = !enabled;
+  if (!enabled) { container.replaceChildren(); return; }
+  const pct = (n, total) => (total > 0 ? (n / total) * 100 : 0);
+  const cards = model.rows.map((r) => {
+    if (r.empty) {
+      return el('div', { class: 'rs-card' }, el('h4', { class: 'rs-term', text: `${r.months} сар` }),
+        el('p', { class: 'rs-empty', text: 'Харьцуулах санал байхгүй' }),
+        el('p', { class: 'rs-line', text: `Хамрагдаагүй: ${r.notCovered} банк` }));
+    }
+    const { positive, zero, negative } = r.real;
+    const label = `Эерэг ${positive}, тэг ${zero}, сөрөг ${negative} (нийт ${r.covered})`;
+    return el('div', { class: 'rs-card' },
+      el('h4', { class: 'rs-term', text: `${r.months} сар` }),
+      el('p', { class: 'rs-main' },
+        el('strong', { class: negative > 0 ? 'is-negative' : '', text: `${negative} / ${r.covered}` }),
+        el('span', { text: ' сөрөг бодит өгөөжтэй' })),
+      el('div', { class: 'rs-stack', role: 'img', 'aria-label': label },
+        positive > 0 && el('span', { class: 'rs-seg rs-seg--pos', style: `width:${pct(positive, r.covered)}%` }),
+        zero > 0 && el('span', { class: 'rs-seg rs-seg--zero', style: `width:${pct(zero, r.covered)}%` }),
+        negative > 0 && el('span', { class: 'rs-seg rs-seg--neg', style: `width:${pct(negative, r.covered)}%` })),
+      el('dl', { class: 'rs-list' },
+        el('div', {}, el('dt', { text: 'Хамрагдсан' }), el('dd', { text: String(r.covered) })),
+        el('div', {}, el('dt', { text: 'Эерэг' }), el('dd', { class: positive > 0 ? 'is-positive' : '', text: String(positive) })),
+        zero > 0 && el('div', {}, el('dt', { text: 'Тэг' }), el('dd', { text: String(zero) })),
+        el('div', {}, el('dt', { text: 'Хамрагдаагүй' }), el('dd', { text: String(r.notCovered) }))));
+  });
+  container.replaceChildren(
+    el('h3', { class: 'rs-title', text: 'Инфляц ба бодит өгөөж' }),
+    el('p', { class: 'section__sub', text: `Жилийн инфляц ${formatPercent(model.inflation * 100)} · банк бүрийн жилчилсэн бодит өгөөжөөр (Фишер) ангилав; бүхэлчлэхээс өмнөх утгаар, |r| < 0.005 нэгж хувь бол «тэг».` }),
+    el('div', { class: 'rs-grid' }, cards),
+    el('p', { class: 'rs-legend' },
+      el('span', { class: 'rs-key rs-seg--pos' }), 'эерэг ',
+      el('span', { class: 'rs-key rs-seg--zero' }), 'тэг ',
+      el('span', { class: 'rs-key rs-seg--neg' }), 'сөрөг'),
+    el('p', { class: 'tc-note', text: 'Инфляцын утга нь өнгөрсөн хугацааны (түүхэн) ажиглалт эсвэл таны оруулсан сценари. Ирээдүйн инфляцын баталгаа биш.' }));
+}
 
 // ---------------------------------------------------------------- ranking
 
@@ -759,7 +851,7 @@ export function renderQuality(container, q) {
       statusCard('Автомат файл-нотолгоо (rates_raw.csv)', evPass,
         `PASS ${ev.PASS} · PARTIAL ${ev.PARTIAL} · NOT VERIFIED ${ev['NOT VERIFIED']} · EMPTY ${ev.EMPTY}. Тоон ${q.numeric} утгын ${ev.PASS} нь өмнөх судалгааны баримттай (rates_raw.csv) суваг, хүүгээрээ таарсан.${q.evidenceMissing ? ' source_check.csv уншигдсангүй.' : ''}`)),
     el('p', { class: 'q-note', text: 'Эдгээр дөрвөн төлөвийг тусад нь харуулна. CSV ба тооцоо PASS байх нь хүүг банкны албан хуудастай тулгасан гэсэн үг биш. Судлаачийн гараар нягталсан төлөв нь автомат файл-нотолгооны үр дүнг өөрчлөхгүй: автомат шалгалт нь зөвхөн репод байгаа өмнөх баримттай (rates_raw.csv) тулгадаг.' }),
-    recheckRows.length > 0 && el('details', { class: 'q-more', open: '' },
+    recheckRows.length === 0 ? '' : el('details', { class: 'q-more', open: '' },
       el('summary', { text: `Дахин нягтлах шаардлагатай утга (${recheckRows.length})` }),
       el('ul', { class: 'q-evidence' }, recheckRows.map((c) => el('li', {},
         qBadge(null, 'ДАХИН НЯГТЛАХ'),

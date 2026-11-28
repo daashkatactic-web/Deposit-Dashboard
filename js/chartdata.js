@@ -38,6 +38,10 @@ export function prepareRankingChart(result, selectedBankId, { limit = Infinity }
     rank: e.rank,
     netReturnPercent: e.netReturn * 100, // full precision; rounded only for display
     display: e.displayNetReturn,
+    // Week 5: the bars plot net interest income in MNT (same order: same principal and term).
+    netInterest: e.offer.totalNetInterest,
+    months: e.match.months,
+    principal: e.offer.principal,
     sign: signOf(e.netReturn),
     isTop: e.rank === 1,
     isSelected: e.bank.id === selectedBankId,

@@ -90,7 +90,7 @@ const valueLabelPlugin = {
       const it = items[i];
       if (!it) return;
       ctx.font = `${it.isTop ? 700 : 600} 12px ${window.Chart.defaults.font.family}`;
-      const text = it.display;
+      const text = formatMNT(it.netInterest);
       const w = ctx.measureText(text).width;
       const negative = it.netReturnPercent < 0;
       const colour = negative ? opts.negative : it.isTop ? opts.top : opts.text;
@@ -109,9 +109,21 @@ const valueLabelPlugin = {
   },
 };
 
+/** Readable money ticks for the ranking axis: 0, 250 мян, 1.25 сая (unit ₮ is in the axis title). */
+function compactMNT(value) {
+  const trim = (n) => String(Number(n.toFixed(2)));
+  const a = Math.abs(value);
+  if (a === 0) return '0';
+  if (a >= 1e6) return `${trim(value / 1e6)} сая`;
+  if (a >= 1e3) return `${trim(value / 1e3)} мян`;
+  return trim(value);
+}
+
 /**
- * D17 top-5 bars: net return after tax for the selected term (independent of
- * inflation). #1 bright green, others teal; x axis starts at zero.
+ * D17 top-5 bars in ranking order (net return after tax, independent of
+ * inflation). Week 5: the bars plot net interest income in MNT for the selected
+ * principal and term — same order, since principal and term are common.
+ * #1 bright green, others teal; the money axis starts at zero and is labelled.
  */
 export function renderRankingChart({ box, canvas, caption }, items, { onSelect, demo }) {
   if (!chartsAvailable()) { setBoxMessage(box, 'График ачаалагдсангүй', NOT_AVAILABLE_TEXT); return; }
@@ -129,10 +141,18 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
   const negative = token('--negative', '#FB7185');
   const teal = token('--teal', '#2DD4BF');
   const text = token('--text', '#F1F5F9');
-  const values = items.map((it) => it.netReturnPercent);
+  const values = items.map((it) => it.netInterest);
   const min = Math.min(0, ...values);
-  const max = Math.max(0, ...values);
-  const pad = (max - min || 1) * 0.22;
+  const narrow = box.clientWidth < 400;
+  // Round axis end with ~30% room for the MNT value labels at the bar ends.
+  const niceStep = (x) => {
+    const p = 10 ** Math.floor(Math.log10(x));
+    const f = x / p;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+  };
+  const rawMax = Math.max(...values, 1) * 1.3;
+  const step = niceStep(rawMax / (narrow ? 3 : 5));
+  const axisMax = Math.ceil(rawMax / step) * step;
   // Per-bar horizontal gradient from the zero line to the bar end; recomputed on every update/resize.
   const GRAD_TOP = ['#2DD4BF', '#30DF8E'];
   const GRAD_REST = ['#2ABFC3', '#165958'];
@@ -142,9 +162,9 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
     if (it.netReturnPercent < 0) return negative;
     const [from, to] = it.isTop ? GRAD_TOP : GRAD_REST;
     const xScale = ctx.chart.scales?.x;
-    if (!xScale || !Number.isFinite(it.netReturnPercent)) return from;
+    if (!xScale || !Number.isFinite(it.netInterest)) return from;
     const x0 = xScale.getPixelForValue(0);
-    const x1 = xScale.getPixelForValue(it.netReturnPercent);
+    const x1 = xScale.getPixelForValue(it.netInterest);
     if (!Number.isFinite(x0) || !Number.isFinite(x1) || Math.abs(x1 - x0) < 1) return from;
     const g = ctx.chart.ctx.createLinearGradient(x0, 0, x1, 0);
     g.addColorStop(0, from);
@@ -157,7 +177,7 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
     data: {
       labels: items.map((it) => it.label),
       datasets: [{
-        label: 'Цэвэр өгөөж (татварын дараа, хугацааны нийт), %',
+        label: 'Цэвэр орлого (₮), 10% татварын дараа',
         data: values,
         backgroundColor: fill,
         hoverBackgroundColor: fill,
@@ -176,10 +196,12 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
       onHover: (evt, elements) => { evt.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default'; },
       scales: {
         x: {
-          min: min < 0 ? min - pad : 0,
-          max: max > 0 ? max + pad : 0.5,
-          title: { display: false },
-          ticks: { display: false },
+          // Money axis is never cut: it starts at 0 (below 0 only if a value is negative).
+          beginAtZero: true,
+          min: min < 0 ? undefined : 0,
+          max: axisMax,
+          title: { display: true, text: 'Цэвэр орлого (₮)', font: { size: 12, weight: '600' } },
+          ticks: { display: true, stepSize: step, maxRotation: 0, autoSkip: true, callback: (v) => compactMNT(v) },
           grid: { drawTicks: false, color: (c) => (c.tick.value === 0 ? 'rgba(148, 163, 184, 0.35)' : 'transparent') },
           border: { display: false },
         },
@@ -206,7 +228,7 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
         tooltip: {
           callbacks: {
             title: (c) => items[c[0].dataIndex].label,
-            label: (c) => `Цэвэр өгөөж: ${items[c.dataIndex].display}`,
+            label: (c) => `Цэвэр орлого: ${formatMNT(items[c.dataIndex].netInterest)} · цэвэр өгөөж ${items[c.dataIndex].display}`,
             afterLabel: (c) => [
               items[c.dataIndex].isSelected ? 'Сонгосон банк' : null,
               demo || null, // status label: 'DEMO өгөгдөл' / research (D18) / null
@@ -218,10 +240,11 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
     plugins: [valueLabelPlugin],
   });
 
-  const summary = items.map((it) => `№${it.rank} ${it.label} ${it.display}`).join('; ');
-  canvas.setAttribute('aria-label', `${demo ? `${demo}. ` : ''}Цэвэр өгөөжийн эхний ${items.length} банкны хэвтээ баганан график: ${summary}.`);
-  const captionText = 'Цэвэр өгөөж = цэвэр хүүгийн орлого ÷ үндсэн мөнгө (10% татварын дараа, хугацааны нийт). Баганыг дарж банкаа сонгоно.';
-  caption.textContent = 'Цэвэр өгөөж = цэвэр хүү ÷ үндсэн мөнгө · баганыг дарж сонгоно';
+  const summary = items.map((it) => `№${it.rank} ${it.label} ${formatMNT(it.netInterest)}`).join('; ');
+  canvas.setAttribute('aria-label', `${demo ? `${demo}. ` : ''}Цэвэр орлогын (₮) эхний ${items.length} банкны хэвтээ баганан график: ${summary}.`);
+  const { principal, months } = items[0];
+  const captionText = `Цэвэр орлого = нийт хүү − 10% татвар, ${formatMNT(principal)}, ${months} сар (хугацааны нийт). Эрэмбэ нь цэвэр өгөөжөөр. Баганыг дарж банкаа сонгоно.`;
+  caption.textContent = `${formatMNT(principal)} · ${months} сар · 10% татварын дараа · баганыг дарж сонгоно`;
   caption.title = captionText;
 }
 

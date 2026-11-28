@@ -5,7 +5,7 @@ import {
   AMOUNT_SLIDER, DATA_URL, DEFAULTS, FALLBACK_CSV_URL, INFLATION_SLIDER, SHEETS_CSV_URL, SOURCE_CHECK_URL, TERM_CHIPS,
 } from './config.js';
 import { isValidInflation } from './calc.js';
-import { formatDateMN, parseISODate, resolveStartDate, todayISO } from './dates.js';
+import { formatDateMN, parseISODate, resolveStartDate, toISO, todayISO } from './dates.js';
 import { formatMNT, parseAmountInput, parsePercentInput } from './format.js';
 import { loadDataset, validateDataset } from './data.js';
 import {
@@ -15,15 +15,17 @@ import { buildResearchDataset } from './sheetsdataset.js';
 import { BENCHMARK, benchmarkRows, benchmarkSummary } from './benchmark.js';
 import { evaluateDataset, resolveSelection } from './ranking.js';
 import {
-  el, renderDemoBanner, renderFeatured, renderHeader, renderMatrix, renderMethodology, renderNonRanked, renderQuality, renderRanking,
+  el, renderDemoBanner, renderFeatured, renderHeader, renderMethodology, renderNonRanked, renderRanking,
+  renderRealSummary, renderTermCompare,
 } from './ui.js';
+import { TERM_COMPARE_HEADERS, termCompareRows, termComparison } from './termcompare.js';
 import {
-  defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareRateMatrix, prepareTermCurve,
+  defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareTermCurve,
 } from './chartdata.js';
 import {
   renderGrowthChart, renderRankingChart, renderTermCurve, resizeChart, showError, showLoading,
 } from './charts.js';
-import { csvFileName, downloadCSV, matrixCSV, rankingCSV } from './csvexport.js';
+import { csvFileName, downloadCSV, rankingCSV, toCSV } from './csvexport.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,8 +63,10 @@ const state = {
   startDateISO: todayISO(),
   selectedBankId: null,
   curveBankIds: null, // null = default (top 5 of the current ranking); array once the user toggles
-  matrix: null,
+  barsAll: false, // net-income bar chart: top 5 (default) or every ranked bank
 };
+
+const BARS_TOP = 5;
 
 // ---------------------------------------------------------------- render
 
@@ -92,7 +96,7 @@ function render() {
   syncRangeFill($('amount-slider'));
   syncRangeFill($('inflation-slider'));
   syncAmountUnit();
-  $('bars-title').textContent = `Банкуудын цэвэр өгөөж (${state.months} сар)`;
+  $('bars-title').textContent = `Банкуудын цэвэр орлого (₮), ${state.months} сар`;
   $('bars-demo').hidden = result.mode === 'verified';
   $('bars-demo').textContent = result.mode === 'research' ? 'Судлаач нягталсан' : 'DEMO';
   $('bars-demo').classList.toggle('badge--demo', result.mode !== 'research');
@@ -106,9 +110,17 @@ function render() {
     rankingCSV(result, { ...inputs, inflationEnabled: state.inflationEnabled }),
   );
   renderRanking({ head: $('ranking-head'), body: $('ranking') }, result, state, select, { onExport: exportRanking });
+  const barsToggle = $('bars-all');
+  const canExpand = result.ranked.length > BARS_TOP;
+  barsToggle.hidden = !canExpand;
+  barsToggle.setAttribute('aria-pressed', state.barsAll && canExpand ? 'true' : 'false');
+  barsToggle.textContent = state.barsAll && canExpand ? `Эхний ${BARS_TOP}` : `Бүх банк (${result.ranked.length})`;
+  const barItems = prepareRankingChart(result, state.selectedBankId, { limit: state.barsAll ? Infinity : BARS_TOP });
+  // More bars need more height; the top-5 view keeps the stylesheet height.
+  $('ranking-chart-box').style.height = barItems.length > BARS_TOP ? `${barItems.length * 30 + 70}px` : '';
   renderRankingChart(
     { box: $('ranking-chart-box'), canvas: $('ranking-chart'), caption: $('ranking-chart-caption') },
-    prepareRankingChart(result, state.selectedBankId, { limit: 5 }),
+    barItems,
     { onSelect: select, demo: result.mode === 'demo' ? 'DEMO өгөгдөл' : result.mode === 'research' ? 'Судлаачийн нягталсан мэдээлэл' : null },
   );
   renderNonRanked($('nonranked'), result);
@@ -143,15 +155,15 @@ function render() {
     { showInflation: state.inflationEnabled },
   );
 
-  if (state.matrix && state.matrixMonths !== state.months) {
-    renderMatrix($('matrix'), state.matrix, state, { onExport: exportMatrix });
-    state.matrixMonths = state.months;
-  }
-}
-
-function exportMatrix() {
-  const today = parseISODate(todayISO());
-  downloadCSV(csvFileName('matrix', { mode: state.matrix.mode, today }), matrixCSV(state.matrix, today));
+  // Week 5 final UI: 3/6/12/24-month comparison with the same inputs; the selected bank and term are untouched.
+  const compare = termComparison(state.dataset, inputs);
+  const startText = formatDateMN(start);
+  const exportCompare = () => downloadCSV(
+    `${result.mode === 'research' ? 'RESEARCH_' : result.mode === 'demo' ? 'DEMO_' : ''}deposit-term-comparison_3-6-12-24m_${toISO(today)}.csv`,
+    toCSV(TERM_COMPARE_HEADERS, termCompareRows(compare, { inflationEnabled: state.inflationEnabled, startISO: toISO(start) })),
+  );
+  renderTermCompare($('term-compare'), compare, { selectedMonths: state.months, startText, onExport: exportCompare });
+  renderRealSummary($('real-summary'), compare, { enabled: state.inflationEnabled });
 }
 
 // ---------------------------------------------------------------- amount
@@ -328,6 +340,12 @@ function setupAccordions() {
   $('curve-acc').addEventListener('toggle', (e) => { if (e.currentTarget.open) resizeChart('curve'); });
 }
 
+// ---------------------------------------------------------------- bar chart: top 5 / all ranked banks
+
+function setupBarsToggle() {
+  $('bars-all').addEventListener('click', () => { state.barsAll = !state.barsAll; render(); });
+}
+
 // ---------------------------------------------------------------- data (D18)
 
 /** ?csv=<published Sheets CSV link> overrides the live source for a one-off test. */
@@ -397,14 +415,16 @@ async function init() {
   try {
     const { dataset, quality } = await loadResearchData();
     state.dataset = dataset;
-    state.matrix = prepareRateMatrix(dataset);
     setupInflation(dataset);
     renderHeader($('header-meta'), dataset);
     renderDemoBanner($('demo-banner'), dataset);
     renderMethodology($('methodology'), dataset);
-    renderQuality($('quality'), quality);
+    // Week 5 final UI: the data-quality panel is no longer shown; its checks still run (console,
+    // window.__DASHBOARD_DATA__.quality) and renderQuality() stays available in ui.js.
+    void quality;
     render();
     setupAccordions();
+    setupBarsToggle();
   } catch (err) {
     const box = $('load-error');
     box.hidden = false;
@@ -412,8 +432,7 @@ async function init() {
     const failed = (title) => el('div', { class: 'empty-state', role: 'alert' },
       el('strong', { text: 'Өгөгдөл ачаалж чадсангүй' }), `${title}: ${err.message}`);
     $('featured').replaceChildren(el('h2', { id: 'featured-title', class: 'panel__title', text: 'Сонгосон банк' }), failed('Тооцоо'));
-    $('matrix').replaceChildren(el('h2', { id: 'matrix-title', text: 'Хүүгийн бүрэн хүснэгт · 1–24 сар' }), failed('Хүснэгт'));
-    $('quality').replaceChildren(el('h2', { id: 'quality-title', class: 'sr-only', text: 'Өгөгдлийн чанар ба баталгаажуулалт' }), failed('Өгөгдлийн чанар'));
+    $('term-compare').replaceChildren(el('h2', { id: 'term-compare-title', text: 'Хадгаламжийн хугацааны нэгдсэн харьцуулалт' }), failed('Харьцуулалт'));
     showError(chartBoxes(), err.message);
   }
 }

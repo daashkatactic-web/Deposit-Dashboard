@@ -20,6 +20,8 @@ import { parserSelfTest } from '../js/csv.js';
 import { checkSheetsTable, evidenceCounts, evidenceFor, loadSheetsData, rateValue, recordsFromText, researcherCounts } from '../js/sheets.js';
 import { buildResearchDataset, isMappedTerm } from '../js/sheetsdataset.js';
 import { benchmarkRows, benchmarkSummary } from '../js/benchmark.js';
+import { COMPARE_TERMS, REAL_ZERO_TOLERANCE, TERM_COMPARE_HEADERS, classifyReal, termCompareRows, termComparison } from '../js/termcompare.js';
+import { renderRealSummary, renderTermCompare } from '../js/ui.js';
 
 // ---------------------------------------------------------------- harness
 
@@ -1249,6 +1251,148 @@ async function d18DataCheck() {
   }
 }
 
+// ---------------------------------------------------------------- Week 5 final UI: term comparison (W5)
+
+function w5Dataset() {
+  const p = (bank, r, extra = {}) => product({ id: `${bank}-p`, bank_id: bank, rates: [3, 6, 12, 24].map((m) => rate(m, 'months', r)), ...extra });
+  return dataset([
+    p('a', 14),
+    p('b', 12),
+    p('c', 12), // tie with b
+    product({ id: 'd-p', bank_id: 'd', rates: [3, 6, 12].map((m) => rate(m, 'months', 13)) }), // no 24 m rate (never 0 %)
+    p('e', 20, { interest_type: 'compound' }), // excluded
+  ]);
+}
+const w5Inputs = (o = {}) => inputs({ principal: 10_000_000, startDate: D('2026-01-01'), inflation: 0.134, ...o });
+
+test('W5-1. 3/6/12/24 сар: MAX, MIN, зөрүү, тэнцүү банк бүгд', () => {
+  const m = termComparison(w5Dataset(), w5Inputs());
+  eq(m.rows.map((r) => r.months).join(), COMPARE_TERMS.join(), '4 хугацаа');
+  const r12 = m.rows[2];
+  eq(r12.max.banks.map((b) => b.bank.id).join(), 'a', '12 сар MAX');
+  close(r12.max.net, 10_000_000 * 0.14 * 0.9, 1e-6, 'MAX = 1 260 000');
+  eq(r12.min.banks.map((b) => b.bank.id).sort().join(), 'b,c', 'тэнцүү MIN хоёулаа');
+  close(r12.min.net, 1_080_000, 1e-6, 'MIN');
+  close(r12.diff, 180_000, 1e-6, 'MAX − MIN');
+  close(r12.diffPercent, (180_000 / 1_080_000) * 100, 1e-9, 'зөрүү %');
+  close(m.rows[0].diff, 10_000_000 * 0.02 * 0.25 * 0.9, 1e-6, '3 сарын зөрүү');
+  ok(m.rows.every((r) => !r.max.banks.some((b) => b.bank.id === 'e')), 'нийлмэл хүүтэй банк хамрагдахгүй');
+});
+
+test('W5-2. Дутуу хүү: 0% гэж тооцохгүй; хамрагдсан + хамрагдаагүй = нийт; хоосон хугацаа', () => {
+  const m = termComparison(w5Dataset(), w5Inputs());
+  eq(m.rows[3].covered, 3, '24 сар: d хамрагдахгүй'); eq(m.rows[3].notCovered, 2, '24 сар: d, e хамрагдаагүй');
+  close(m.rows[3].min.net, 10_000_000 * 0.12 * 2 * 0.9, 1e-6, 'MIN нь 0 биш, b/c');
+  ok(m.rows.every((r) => r.covered + r.notCovered === 5), 'хамрагдсан + хамрагдаагүй = 5');
+  const none = termComparison(dataset([product({ rates: [rate(12, 'months', 10)] })]), w5Inputs());
+  eq(none.rows[0].empty, true, '3 сар санал алга → empty');
+  eq(none.rows[2].empty, false, '12 сар байгаа');
+});
+
+test('W5-3. Бодит өгөөжийн ангилал: бүхэлчлэхээс өмнө, |r| < 0.005 н.х. = тэг; эерэг+тэг+сөрөг = хамрагдсан', () => {
+  eq(classifyReal(REAL_ZERO_TOLERANCE * 0.8), 'zero', 'хүлцлийн дотор');
+  eq(classifyReal(-REAL_ZERO_TOLERANCE * 1.2), 'negative', 'хүлцлээс гадна (бүхэлчилбэл −0.01%)');
+  eq(classifyReal(0.0049), 'positive', '0.49% эерэг');
+  eq(classifyReal(NaN), null, 'тоо биш');
+  // 10 % rate → 9 % after tax over 12 months; q = 9 % ⇒ real ≈ 0 (zero class).
+  const zeroDs = dataset([product({ rates: [rate(12, 'months', 10)] })]);
+  eq(termComparison(zeroDs, w5Inputs({ inflation: 0.09 })).rows[2].real.zero, 1, 'бодит 0 → тэг');
+  for (const q of [0.05, 0.10, 0.134, 0.15]) {
+    const m = termComparison(w5Dataset(), w5Inputs({ inflation: q }));
+    m.rows.forEach((r) => eq(r.real.positive + r.real.zero + r.real.negative, r.covered, `q=${q}, ${r.months} сар`));
+  }
+  const r12 = (q) => termComparison(w5Dataset(), w5Inputs({ inflation: q })).rows[2].real;
+  eq(r12(0.05).positive, 4, '5%: 12 сар бүгд эерэг');
+  eq(r12(0.15).negative, 4, '15%: 12 сар бүгд сөрөг');
+  const at134 = r12(0.134);
+  eq(`${at134.positive}/${at134.negative}`, '0/4', '13.4%: 12.6% хүртэлх цэвэр өгөөж бүгд сөрөг');
+  const at10 = r12(0.10);
+  eq(`${at10.positive}/${at10.negative}`, '4/0', '10%: бүгд эерэг (цэвэр ≥ 10.8%)');
+});
+
+test('W5-4. Дүн ба эхлэх огноо өөрчлөгдөхөд дахин тооцогдоно; тооцоолуурын оролтыг өөрчлөхгүй', () => {
+  const base = termComparison(w5Dataset(), w5Inputs());
+  const double = termComparison(w5Dataset(), w5Inputs({ principal: 20_000_000 }));
+  close(double.rows[2].max.net, base.rows[2].max.net * 2, 1e-6, '20 сая = 2 дахин');
+  const act = dataset([product({ day_count_convention: 'unknown', day_count_source_url: null, rates: [rate(6, 'months', 12)] })]);
+  const jan = termComparison(act, w5Inputs({ startDate: D('2026-01-01') })).rows[1];
+  const jul = termComparison(act, w5Inputs({ startDate: D('2026-07-01') })).rows[1];
+  eq(jan.max.banks[0].days, 181, '1-р сараас 181 хоног');
+  eq(jul.max.banks[0].days, 184, '7-р сараас 184 хоног');
+  ok(jul.max.net > jan.max.net, 'ACT/365: эхлэх огноо үр дүнг өөрчилнө');
+  eq(jan.methods.join(), 'ACT/365', 'арга ACT/365');
+  eq(jan.illustrative, true, 'жишээ тооцоо');
+  const inp = w5Inputs({ months: 9 });
+  termComparison(w5Dataset(), inp);
+  eq(inp.months, 9, 'тооцоолуурын хугацаа өөрчлөгдөхгүй');
+});
+
+test('W5-5. CSV экспорт: BOM, 17 багана, 4 мөр, бүрэн нарийвчлал, инфляц унтраалттай үед тоо хоосон', () => {
+  const m = termComparison(w5Dataset(), w5Inputs());
+  const on = toCSV(TERM_COMPARE_HEADERS, termCompareRows(m, { inflationEnabled: true, startISO: '2026-01-01' }));
+  ok(on.startsWith(BOM), 'BOM');
+  const lines = on.slice(1).trim().split(/\r?\n/);
+  eq(lines.length, 5, 'толгой + 4 мөр');
+  eq(lines[0].split(',').length, 17, '17 багана');
+  ok(lines[3].startsWith('12,4,1,'), '12 сарын мөр');
+  ok(lines[3].includes('1260000'), 'MAX бүхэл');
+  ok(lines[3].includes('Банк b; Банк c'), 'тэнцүү банкны нэр');
+  const off = termCompareRows(m, { inflationEnabled: false, startISO: '2026-01-01' });
+  eq(off[2].slice(-4).every((v) => v == null), true, 'инфляц унтраалттай → хоосон');
+  const none = termCompareRows(termComparison(dataset([product({ rates: [rate(12, 'months', 10)] })]), w5Inputs()), { inflationEnabled: false, startISO: '2026-01-01' });
+  eq(none[0][3], 'Харьцуулах санал байхгүй', 'хоосон хугацаа');
+});
+
+test('W5-6. DOM: 4 мөр, сонгосон хугацаа тодорсон, тэнцүү MIN 2 банк, MAX оюу; инфляц унтраахад хэсэг нуугдана', () => {
+  const m = termComparison(w5Dataset(), w5Inputs());
+  const box = document.createElement('div');
+  renderTermCompare(box, m, { selectedMonths: 12, startText: '2026.01.01', onExport: () => {} });
+  const rows = box.querySelectorAll('tbody tr');
+  eq(rows.length, 4, '4 мөр');
+  ok(rows[2].classList.contains('is-selected') && !rows[0].classList.contains('is-selected'), '12 сар тодорсон');
+  eq(rows[2].querySelectorAll('.tc-side--min li').length, 2, 'тэнцүү MIN 2 банк');
+  ok(rows[2].querySelector('.tc-side--max .tc-amount').textContent.includes('1,260,000'), 'MAX дүн');
+  ok(!box.querySelector('.tc-side--min .is-negative'), 'MIN улаан биш');
+  ok(!/\b(false|undefined|NaN)\b/.test(box.textContent), 'илүүц текстгүй');
+  const rs = document.createElement('div');
+  renderRealSummary(rs, m, { enabled: true });
+  eq(rs.hidden, false, 'асаалттай');
+  eq(rs.querySelectorAll('.rs-card').length, 4, '4 карт');
+  ok(rs.querySelector('.rs-seg--neg'), 'сөрөг сегмент');
+  renderRealSummary(rs, m, { enabled: false });
+  eq(rs.hidden, true, 'унтраалттай → hidden');
+  eq(rs.childElementCount, 0, 'хоосон зай үлдэхгүй');
+});
+
+async function w5DataCheck() {
+  const name = 'W5-7. Бодит өгөгдөл (локал нөөц CSV, 10 сая, 2026-11-25, ACT/365): MAX/MIN/зөрүү, 10/10/8/7 банк, 13.4%-д бүгд сөрөг, 5%-д бүгд эерэг';
+  try {
+    const catalog = await fetch('../data/deposits.json', { cache: 'no-store' }).then((r) => r.json());
+    const sheets = await loadSheetsData({ sheetsUrl: '', fallbackUrl: '../data/clean/rates_clean.csv' });
+    const ds = buildResearchDataset(catalog, sheets);
+    const inp = (q) => inputs({ principal: 10_000_000, months: 12, startDate: D('2026-11-25'), today: D('2026-11-25'), inflation: q });
+    const snapshot = () => evaluateDataset(ds, inp(0.134)).ranked.map((e) => `${e.bank.id}:${e.offer.totalNetInterest}`).join();
+    const before = snapshot();
+    const m = termComparison(ds, inp(0.134));
+    eq(m.rows.map((r) => r.covered).join(), '10,10,8,7', 'хамрагдсан');
+    ok(m.rows.every((r) => r.covered + r.notCovered === 12), '12 банк');
+    const r12 = m.rows[2];
+    eq(r12.max.banks.map((b) => b.bank.id).join(), 'capitron', '12 сар MAX');
+    close(r12.max.net, 1_278_000, 1e-6, '1 278 000 ₮');
+    eq(r12.min.banks.map((b) => b.bank.id).join(), 'nibank', '12 сар MIN');
+    close(r12.min.net, 1_080_000, 1e-6, '1 080 000 ₮');
+    close(r12.diff, 198_000, 1e-6, 'зөрүү 198 000 ₮');
+    eq(m.rows[1].min.banks.map((b) => b.bank.id).sort().join(), 'khan,state', '6 сар: тэнцүү MIN (ХААН, Төрийн)');
+    eq(m.rows[0].max.banks[0].bank.id, 'transbank', '3 сар MAX Тээвэр');
+    ok(m.rows.every((r) => r.real.negative === r.covered), '13.4%: бүгд сөрөг');
+    ok(termComparison(ds, inp(0.05)).rows.every((r) => r.real.positive === r.covered), '5%: бүгд эерэг');
+    eq(snapshot(), before, 'үндсэн эрэмбэ өөрчлөгдөхгүй');
+    results.push({ name, ok: true });
+  } catch (e) {
+    results.push({ name, ok: false, message: e.message });
+  }
+}
+
 // ---------------------------------------------------------------- report
 
 function report() {
@@ -1267,4 +1411,4 @@ function report() {
   document.title = `${passed}/${results.length} — Тест`;
 }
 
-demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(report);
+demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(w5DataCheck).then(report);
