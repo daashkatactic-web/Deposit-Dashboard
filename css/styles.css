@@ -963,29 +963,35 @@ table.term-table { min-width: 640px; table-layout: fixed; }
 .tc-note { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 .real-summary { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--border); }
 .rs-title { font-size: 15px; }
-.rs-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.rs-card { display: grid; gap: 8px; align-content: start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--input); min-width: 0; }
+/* Week 5 final: four real-gain bar charts (2×2 desktop, one column on mobile). */
+.rs-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.rs-card { display: grid; gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--input); min-width: 0; }
+.rs-card > * { margin: 0; }
 .rs-term { font-size: 14px; }
-.rs-main { font-size: 13px; color: var(--muted); }
-.rs-main strong { font-size: 18px; color: var(--text); }
-.rs-main strong.is-negative { color: var(--negative); }
+.rs-counts { font-size: 12px; color: var(--muted); }
 .rs-empty { color: var(--muted); font-size: 13px; }
-.rs-stack { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: rgb(148 163 184 / 0.15); }
-.rs-seg { display: block; height: 100%; }
+.rs-empty[hidden], .rg[hidden] { display: none; }
+/* column-gap 3px + Chart.js' 4px inner plot offset = 7px between the name column and the bars. */
+.rg { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 3px; margin-top: 4px; }
+.rg-names, .rg-vals { display: grid; grid-auto-rows: 18px; align-content: start; padding-bottom: 34px; min-width: 0; }
+.rg-name { display: flex; align-items: center; gap: 5px; min-width: 0; max-width: 150px; font-size: 12.5px; line-height: 18px; }
+.rg-name .bank-logo { width: 16px; height: 16px; border-radius: 4px; padding: 1px; }
+.rg-name__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rg-plot { position: relative; min-width: 0; }
+.rg-plot canvas { display: block; }
+.rg-val { font-size: 12.5px; line-height: 18px; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.rg-val.is-positive { color: var(--positive); }
+.rg-val.is-negative { color: var(--negative); }
+.rg-val.is-zero { color: var(--muted); }
 .rs-seg--pos { background: var(--positive); }
 .rs-seg--zero { background: #94A3B8; }
 .rs-seg--neg { background: var(--negative); }
-.rs-list { display: grid; gap: 3px; margin: 0; font-size: 12.5px; }
-.rs-list div { display: flex; justify-content: space-between; gap: 8px; }
-.rs-list dt { color: var(--muted); }
-.rs-list dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; }
-.rs-line { font-size: 12.5px; color: var(--muted); }
 .rs-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 12px; color: var(--muted); }
 .rs-key { display: inline-block; width: 12px; height: 8px; border-radius: 2px; margin-left: 6px; }
 .rs-key:first-child { margin-left: 0; }
-@media (max-width: 1180px) { .rs-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .rs-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) {
-  .rs-grid { grid-template-columns: minmax(0, 1fr); }
   .tc-side { flex-direction: column; align-items: flex-start; gap: 4px; }
+  .rg-name { max-width: 92px; font-size: 12px; }
+  .rg-val { font-size: 11.5px; }
 }
-.rs-card > * { margin: 0; }

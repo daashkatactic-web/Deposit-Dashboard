@@ -16,14 +16,14 @@ import { BENCHMARK, benchmarkRows, benchmarkSummary } from './benchmark.js';
 import { evaluateDataset, resolveSelection } from './ranking.js';
 import {
   el, renderDemoBanner, renderFeatured, renderHeader, renderMethodology, renderNonRanked, renderRanking,
-  renderRealSummary, renderTermCompare,
+  renderTermCompare,
 } from './ui.js';
 import { TERM_COMPARE_HEADERS, termCompareRows, termComparison } from './termcompare.js';
 import {
   defaultCurveBanks, prepareGrowthSeries, prepareRankingChart, prepareTermCurve,
 } from './chartdata.js';
 import {
-  renderGrowthChart, renderRankingChart, renderTermCurve, resizeChart, showError, showLoading,
+  renderGrowthChart, renderRankingChart, renderRealCharts, renderTermCurve, resizeChart, showError, showLoading,
 } from './charts.js';
 import { csvFileName, downloadCSV, rankingCSV, toCSV } from './csvexport.js';
 
@@ -163,7 +163,7 @@ function render() {
     toCSV(TERM_COMPARE_HEADERS, termCompareRows(compare, { inflationEnabled: state.inflationEnabled, startISO: toISO(start) })),
   );
   renderTermCompare($('term-compare'), compare, { selectedMonths: state.months, startText, onExport: exportCompare });
-  renderRealSummary($('real-summary'), compare, { enabled: state.inflationEnabled });
+  renderRealCharts($('real-summary'), compare, { enabled: state.inflationEnabled, startText });
 }
 
 // ---------------------------------------------------------------- amount

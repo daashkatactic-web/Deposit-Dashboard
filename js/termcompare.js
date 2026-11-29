@@ -45,8 +45,20 @@ export function compareTerm(dataset, inputs, months) {
     .filter((e) => Math.abs(e.offer.totalNetInterest - v) < NET_TIE_TOLERANCE)
     .map((e) => ({ bank: e.bank, net: e.offer.totalNetInterest, rate: e.offer.annualPercent, days: e.offer.eligibleDays }));
 
+  // Real money gain per bank (engine value: todayValue − principal, each cash flow
+  // deflated at its own date), highest first. The class uses the research rule on
+  // the same offer; for T > 0 its sign always equals the sign of realGain.
+  const realEntries = ranked
+    .map((e) => ({
+      bank: e.bank,
+      realGain: e.offer.realGainLoss,
+      realReturn: e.offer.realReturn,
+      realAnnualized: e.offer.realAnnualized,
+      cls: classifyReal(e.offer.realAnnualized),
+    }))
+    .sort((a, b) => b.realGain - a.realGain);
   const real = { positive: 0, zero: 0, negative: 0 };
-  ranked.forEach((e) => { const c = classifyReal(e.offer.realAnnualized); if (c) real[c] += 1; });
+  realEntries.forEach((r) => { if (r.cls) real[r.cls] += 1; });
 
   const methods = [...new Set(ranked.map((e) => METHOD_TEXT[e.offer.convention] ?? e.offer.convention))];
   return {
@@ -57,6 +69,7 @@ export function compareTerm(dataset, inputs, months) {
     diff: maxNet - minNet,
     diffPercent: minNet > 0 ? ((maxNet - minNet) / minNet) * 100 : null,
     real,
+    realEntries,
     methods,
     illustrative: ranked.some((e) => e.flags.illustrative),
   };

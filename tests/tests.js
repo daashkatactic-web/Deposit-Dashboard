@@ -21,7 +21,8 @@ import { checkSheetsTable, evidenceCounts, evidenceFor, loadSheetsData, rateValu
 import { buildResearchDataset, isMappedTerm } from '../js/sheetsdataset.js';
 import { benchmarkRows, benchmarkSummary } from '../js/benchmark.js';
 import { COMPARE_TERMS, REAL_ZERO_TOLERANCE, TERM_COMPARE_HEADERS, classifyReal, termCompareRows, termComparison } from '../js/termcompare.js';
-import { renderRealSummary, renderTermCompare } from '../js/ui.js';
+import { renderTermCompare } from '../js/ui.js';
+import { REAL_BAR_PX, REAL_ROW_PX, realAxis, renderRealCharts } from '../js/charts.js';
 
 // ---------------------------------------------------------------- harness
 
@@ -1354,14 +1355,17 @@ test('W5-6. DOM: 4 мөр, сонгосон хугацаа тодорсон, т�
   ok(rows[2].querySelector('.tc-side--max .tc-amount').textContent.includes('1,260,000'), 'MAX дүн');
   ok(!box.querySelector('.tc-side--min .is-negative'), 'MIN улаан биш');
   ok(!/\b(false|undefined|NaN)\b/.test(box.textContent), 'илүүц текстгүй');
+  // Week 5 final: the summary cards became four real-gain charts (renderRealCharts, see W6-3).
   const rs = document.createElement('div');
-  renderRealSummary(rs, m, { enabled: true });
+  document.body.append(rs);
+  renderRealCharts(rs, m, { enabled: true, startText: '2026.01.01' });
   eq(rs.hidden, false, 'асаалттай');
   eq(rs.querySelectorAll('.rs-card').length, 4, '4 карт');
-  ok(rs.querySelector('.rs-seg--neg'), 'сөрөг сегмент');
-  renderRealSummary(rs, m, { enabled: false });
+  ok(rs.querySelector('.rg-val.is-negative'), 'сөрөг утга');
+  renderRealCharts(rs, m, { enabled: false });
   eq(rs.hidden, true, 'унтраалттай → hidden');
   eq(rs.childElementCount, 0, 'хоосон зай үлдэхгүй');
+  rs.remove();
 });
 
 async function w5DataCheck() {
@@ -1393,6 +1397,164 @@ async function w5DataCheck() {
   }
 }
 
+// ---------------------------------------------------------------- Week 5 final: real money gain charts (W6)
+
+const W6_QS = [0, 0.05, 0.075, 0.10, 0.134, 0.15];
+function w6Host() {
+  const host = document.createElement('div');
+  host.style.cssText = 'position:absolute;left:-10000px;top:0;width:1200px';
+  document.body.append(host);
+  return host;
+}
+const chartCount = () => Object.keys(window.Chart?.instances ?? {}).length;
+
+test('W6-1. Бодит мөнгөн өгөөж = хөдөлгүүрийн realGainLoss = todayValue − үндсэн дүн = дүн × realReturn; эрэмбэ ихээс бага', () => {
+  for (const q of W6_QS) {
+    const inp = w5Inputs({ inflation: q });
+    const m = termComparison(w5Dataset(), inp);
+    m.rows.forEach((r) => {
+      const ranked = evaluateDataset(w5Dataset(), { ...inp, months: r.months }).ranked;
+      eq(r.realEntries.length, r.covered, `${r.months} сар: мөрийн тоо`);
+      r.realEntries.forEach((it, i) => {
+        const o = ranked.find((e) => e.bank.id === it.bank.id).offer;
+        eq(it.realGain, o.realGainLoss, 'хөдөлгүүрийн бэлэн утга');
+        close(it.realGain, o.todayValue - inp.principal, 1e-6, 'todayValue − P');
+        close(it.realGain, inp.principal * o.realReturn, 1e-6, 'P × realReturn');
+        if (i > 0) ok(r.realEntries[i - 1].realGain >= it.realGain, 'ихээс бага');
+        if (it.cls !== 'zero') eq(Math.sign(it.realGain), it.cls === 'positive' ? 1 : -1, 'ангиллын тэмдэг = мөнгөн утгын тэмдэг');
+      });
+      if (q === 0) r.realEntries.forEach((it) => close(it.realGain, ranked.find((e) => e.bank.id === it.bank.id).offer.totalNetInterest, 1e-6, 'q=0 → цэвэр хүү'));
+    });
+  }
+});
+
+test('W6-2. Ангилал: эерэг + сөрөг + тэг = хамрагдсан; хамрагдсан + хамрагдаагүй = нийт; холимог тохиолдол', () => {
+  for (const q of W6_QS) {
+    termComparison(w5Dataset(), w5Inputs({ inflation: q })).rows.forEach((r) => {
+      eq(r.real.positive + r.real.negative + r.real.zero, r.covered, `q=${q} ${r.months} сар`);
+      eq(r.covered + r.notCovered, 5, 'нийт 5');
+      eq(r.realEntries.filter((it) => it.cls === 'negative').length, r.real.negative, 'тоо = графикийн мөр');
+    });
+  }
+  const mixed = termComparison(w5Dataset(), w5Inputs({ inflation: 0.115 })).rows[2];
+  eq(mixed.realEntries.map((it) => `${it.bank.id}:${it.cls}`).join(), 'a:positive,d:positive,b:negative,c:negative', '11.5%: холимог');
+  eq(realAxis([-5, -20]).max, 0, 'бүгд сөрөг → эерэг тал хоосон биш');
+  eq(realAxis([5, 20]).min, 0, 'бүгд эерэг → 0-ээс эхэлнэ');
+  const ax = realAxis([-68_500, 125_000]);
+  ok(ax.min <= -68_500 && ax.max >= 125_000 && ax.min < 0 && ax.max > 0, 'холимог → 0 дотор');
+  ok(Number.isInteger(Math.round(ax.min / ax.step)) && Math.abs(ax.min / ax.step - Math.round(ax.min / ax.step)) < 1e-9, '0 нь хуваарийн цэг');
+  eq(formatMNT(125_000, { signed: true }), '+125,000 ₮', 'эерэг формат');
+  eq(formatMNT(-68_500, { signed: true }), '−68,500 ₮', 'сөрөг формат');
+  eq(formatMNT(0, { signed: true }), '0 ₮', 'тэг формат');
+});
+
+test('W6-3. DOM/Chart.js: 4 график, мөрийн тоо, эрэмбэ, өнгө, дүн; хоосон хугацаа; давхар instance үүсэхгүй; унтраахад нуугдана', () => {
+  ok(typeof window.Chart === 'function', 'Chart.js ачаалагдсан');
+  const host = w6Host();
+  const before = chartCount();
+  const ds = dataset([
+    ...w5Dataset().products,
+    product({ id: 'z-p', bank_id: 'z', rates: [rate(12, 'months', 10)] }),
+  ]);
+  const render = (q, principal = 10_000_000) => {
+    const m = termComparison(ds, w5Inputs({ inflation: q, principal }));
+    renderRealCharts(host, m, { enabled: true, startText: '2026.01.01' });
+    return m;
+  };
+  try {
+    const m = render(0.115);
+    const cards = host.querySelectorAll('.rs-card');
+    eq(cards.length, 4, '4 карт');
+    eq([...cards].map((c) => c.querySelector('.rs-term').textContent).join('|'), '3 сарын бодит өгөөж|6 сарын бодит өгөөж|12 сарын бодит өгөөж|24 сарын бодит өгөөж', 'гарчиг');
+    eq(host.querySelector('.rs-title').textContent, 'Инфляц тооцсон бодит өгөөжийн харьцуулалт', 'хэсгийн гарчиг');
+    const sub = host.querySelector('.rs-sub').textContent;
+    ok(sub.includes('10,000,000 ₮') && sub.includes('11.50%') && sub.includes('2026.01.01') && sub.includes('тооцооллын арга'), 'дэд гарчиг');
+    eq(chartCount() - before, 4, '4 Chart instance');
+    const c12 = cards[2];
+    const r12 = m.rows[2];
+    const chart = window.Chart.getChart(c12.querySelector('canvas'));
+    eq(chart.data.datasets[0].data.join(), r12.realEntries.map((it) => it.realGain).join(), 'баганы утга = хөдөлгүүр');
+    eq(chart.data.datasets[0].barThickness, REAL_BAR_PX, 'баганын зузаан');
+    ok(REAL_BAR_PX >= 10 && REAL_BAR_PX <= 12 && REAL_ROW_PX >= 16 && REAL_ROW_PX <= 18, 'хэмжээс');
+    eq(c12.querySelectorAll('.rg-name').length, r12.covered, 'мөрийн тоо = хамрагдсан');
+    eq([...c12.querySelectorAll('.rg-name')].map((n) => n.title).join(), r12.realEntries.map((it) => it.bank.name).join(), 'нэр + tooltip, эрэмбэ');
+    eq([...c12.querySelectorAll('.rg-val')].map((v) => v.textContent).join('|'), r12.realEntries.map((it) => formatMNT(it.realGain, { signed: true })).join('|'), 'дүн');
+    const colours = chart.data.datasets[0].backgroundColor;
+    r12.realEntries.forEach((it, i) => {
+      const cls = c12.querySelectorAll('.rg-val')[i].className;
+      ok(cls.includes(it.cls === 'positive' ? 'is-positive' : it.cls === 'negative' ? 'is-negative' : 'is-zero'), 'текстийн өнгө');
+      eq(colours[i], it.cls === 'positive' ? '#34D399' : it.cls === 'negative' ? '#FB7185' : '#94A3B8', 'баганын өнгө');
+    });
+    ok(colours.includes('#34D399') && colours.includes('#FB7185'), '11.5%: ногоон ба улаан хоёулаа');
+    eq(chart.options.scales.x.title.text, 'Бодит өгөөж (₮)', 'X тэнхлэг');
+    ok(chart.options.scales.x.min < 0 && chart.options.scales.x.max > 0, 'холимог → 0 дунд');
+    ok(chart.config.plugins.some((pl) => pl.id === 'realZeroLine'), '0 шугам үргэлж зурагдана');
+    eq(realAxis([-541_699], 1).min, -600_000, 'нарийн график: тэнхлэг хэт урт биш');
+    eq(c12.querySelector('.rs-counts').textContent, `Эерэг: ${r12.real.positive} · Сөрөг: ${r12.real.negative} · Хамрагдаагүй: ${r12.notCovered}`, 'тоон мөр, тэг нуугдсан');
+    ok(cards[3].querySelector('.rs-counts').textContent.includes('Хамрагдаагүй: 3'), '24 сар: d, e, z хамрагдаагүй');
+    ok(!/\b(false|undefined|NaN)\b/.test(host.textContent), 'илүүц текстгүй');
+
+    // Inflation change: same instances, new values.
+    const neg = render(0.15);
+    eq(window.Chart.getChart(c12.querySelector('canvas')), chart, 'instance дахин ашиглагдсан');
+    eq(chart.data.datasets[0].data.join(), neg.rows[2].realEntries.map((it) => it.realGain).join(), 'инфляц → шинэчлэгдсэн');
+    eq(chart.options.scales.x.max, 0, '15%: бүгд сөрөг → max 0');
+    // Principal change: money values double.
+    const dbl = render(0.15, 20_000_000);
+    neg.rows[2].realEntries.forEach((it, i) => close(dbl.rows[2].realEntries[i].realGain, it.realGain * 2, 1e-6, 'дүн × 2'));
+    for (let i = 0; i < 5; i += 1) render(0.05 + i * 0.01);
+    eq(chartCount() - before, 4, 'олон удаа шинэчлэхэд 4 instance хэвээр');
+    eq(host.querySelectorAll('canvas').length, 4, 'canvas давхардахгүй');
+
+    // A term with no eligible bank.
+    const onlyTwelve = termComparison(dataset([product({ rates: [rate(12, 'months', 10)] })]), w5Inputs());
+    renderRealCharts(host, onlyTwelve, { enabled: true, startText: '2026.01.01' });
+    const c3 = host.querySelector('.rs-card[data-months="3"]');
+    eq(c3.querySelector('.rs-empty').hidden, false, 'Харьцуулах санал байхгүй');
+    eq(c3.querySelector('.rg').hidden, true, '0 ₮ мөр зурахгүй');
+    eq(chartCount() - before, 1, 'хоосон хугацааны instance устсан');
+
+    renderRealCharts(host, onlyTwelve, { enabled: false, startText: '' });
+    eq(host.hidden, true, 'унтраалттай → hidden');
+    eq(host.childElementCount, 0, 'хоосон зай үлдэхгүй');
+    eq(chartCount() - before, 0, 'бүх instance устсан');
+  } finally {
+    renderRealCharts(host, termComparison(ds, w5Inputs()), { enabled: false });
+    host.remove();
+  }
+});
+
+async function w6DataCheck() {
+  const name = 'W6-4. Бодит өгөгдөл (локал нөөц CSV, 10 сая, 2026-11-25): 6 инфляцын утгаар бодит дүн = хөдөлгүүр, ангиллын нийлбэр, q=0-д цэвэр хүү, 13.4%-д бүгд сөрөг; үндсэн эрэмбэ өөрчлөгдөхгүй';
+  try {
+    const catalog = await fetch('../data/deposits.json', { cache: 'no-store' }).then((r) => r.json());
+    const sheets = await loadSheetsData({ sheetsUrl: '', fallbackUrl: '../data/clean/rates_clean.csv' });
+    eq(sheets.source, 'fallback', 'нөөц эх үүсвэр');
+    const ds = buildResearchDataset(catalog, sheets);
+    const inp = (q) => inputs({ principal: 10_000_000, months: 12, startDate: D('2026-11-25'), today: D('2026-11-25'), inflation: q });
+    const snapshot = () => evaluateDataset(ds, inp(0.134)).ranked.map((e) => `${e.bank.id}:${e.offer.totalNetInterest}`).join();
+    const before = snapshot();
+    for (const q of W6_QS) {
+      termComparison(ds, inp(q)).rows.forEach((r) => {
+        eq(r.real.positive + r.real.negative + r.real.zero, r.covered, `q=${q}`);
+        eq(r.covered + r.notCovered, 12, '12 банк');
+        const ranked = evaluateDataset(ds, { ...inp(q), months: r.months }).ranked;
+        r.realEntries.forEach((it) => {
+          const o = ranked.find((e) => e.bank.id === it.bank.id).offer;
+          eq(it.realGain, o.realGainLoss, 'хөдөлгүүр');
+          if (q === 0) close(it.realGain, o.totalNetInterest, 1e-6, 'q=0');
+        });
+      });
+    }
+    ok(termComparison(ds, inp(0.134)).rows.every((r) => r.realEntries.every((it) => it.realGain < 0)), '13.4%: бүгд сөрөг');
+    ok(termComparison(ds, inp(0.05)).rows.every((r) => r.realEntries.every((it) => it.realGain > 0)), '5%: бүгд эерэг');
+    eq(snapshot(), before, 'үндсэн эрэмбэ өөрчлөгдөхгүй');
+    results.push({ name, ok: true });
+  } catch (e) {
+    results.push({ name, ok: false, message: e.message });
+  }
+}
+
 // ---------------------------------------------------------------- report
 
 function report() {
@@ -1411,4 +1573,4 @@ function report() {
   document.title = `${passed}/${results.length} — Тест`;
 }
 
-demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(w5DataCheck).then(report);
+demoDatasetCheck().then(verifiedDatasetCheck).then(logoAssetCheck).then(csvAsyncCheck).then(phase4bDataCheck).then(redesignDataCheck).then(d18DataCheck).then(w5DataCheck).then(w6DataCheck).then(report);

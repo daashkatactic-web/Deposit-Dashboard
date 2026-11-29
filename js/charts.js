@@ -6,6 +6,7 @@ import { formatDateMN, addDays, addMonthsClamp, diffDays } from './dates.js';
 import { formatMNT, formatPercent } from './format.js';
 import { MATCH_TEXT, POINT_STYLE } from './chartdata.js';
 import { el } from './ui.js';
+import { bankLogo } from './banklogos.js';
 
 const instances = new Map();
 
@@ -246,6 +247,195 @@ export function renderRankingChart({ box, canvas, caption }, items, { onSelect, 
   const captionText = `Цэвэр орлого = нийт хүү − 10% татвар, ${formatMNT(principal)}, ${months} сар (хугацааны нийт). Эрэмбэ нь цэвэр өгөөжөөр. Баганыг дарж банкаа сонгоно.`;
   caption.textContent = `${formatMNT(principal)} · ${months} сар · 10% татварын дараа · баганыг дарж сонгоно`;
   caption.title = captionText;
+}
+
+// ---------------------------------------------------------------- 1b. real money gain bars (Week 5 final)
+
+/** Row geometry shared by the HTML name/value columns and the canvas categories. */
+export const REAL_ROW_PX = 18;
+export const REAL_BAR_PX = 12;
+export const REAL_AXIS_PX = 34;
+const REAL_NARROW_PX = 220;
+const REAL_ZERO_COLOUR = '#94A3B8';
+
+/** «Капитрон банк» → «Капитрон»; very short names («М банк») keep the word банк. Full name stays in the tooltip. */
+const shortBankName = (name) => {
+  const short = String(name).replace(/\s+банк$/i, '');
+  return short.length >= 3 ? short : String(name);
+};
+
+/** Axis bounds that always include 0, never cut, and add no empty side (all-negative → max 0). */
+const NICE_STEPS = [1, 2, 2.5, 5, 10];
+const NICE_STEPS_FINE = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10];
+export function realAxis(values, ticks = 4) {
+  const lo = Math.min(0, ...values);
+  const hi = Math.max(0, ...values);
+  const range = hi - lo || 1;
+  const raw = range / ticks;
+  const p = 10 ** Math.floor(Math.log10(raw));
+  const f = raw / p;
+  // One interval (narrow plots) uses finer steps so the axis is not twice the data range.
+  const step = (ticks === 1 ? NICE_STEPS_FINE : NICE_STEPS).find((n) => f <= n + 1e-9) * p;
+  return { min: lo < 0 ? Math.floor(lo / step) * step : 0, max: hi > 0 ? Math.ceil(hi / step) * step : 0, step };
+}
+
+/** Draws the 0 line on every real-gain chart, whether or not 0 is a labelled tick. */
+const zeroLinePlugin = {
+  id: 'realZeroLine',
+  afterDatasetsDraw(chart) {
+    const x = chart.scales.x;
+    if (!x || x.min > 0 || x.max < 0) return;
+    const px = Math.round(x.getPixelForValue(0)) + 0.5;
+    const { top, bottom } = chart.chartArea;
+    const { ctx } = chart;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.75)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(px, top); ctx.lineTo(px, bottom); ctx.stroke();
+    ctx.restore();
+  },
+};
+
+export const realColourClass = (cls) => (cls === 'positive' ? 'is-positive' : cls === 'negative' ? 'is-negative' : 'is-zero');
+
+function realCard(months) {
+  return el('div', { class: 'rs-card', 'data-months': String(months) },
+    el('h4', { class: 'rs-term', text: `${months} сарын бодит өгөөж` }),
+    el('p', { class: 'rs-counts' }),
+    el('div', { class: 'rg' },
+      el('div', { class: 'rg-names' }),
+      el('div', { class: 'rg-plot' }, el('canvas', { role: 'img' })),
+      el('div', { class: 'rg-vals' })),
+    el('p', { class: 'rs-empty', text: 'Харьцуулах санал байхгүй' }));
+}
+
+function updateRealCard(card, row, colours) {
+  const key = `real-${row.months}`;
+  const counts = card.querySelector('.rs-counts');
+  const grid = card.querySelector('.rg');
+  const empty = card.querySelector('.rs-empty');
+  if (row.empty) {
+    destroy(key);
+    counts.textContent = `Хамрагдаагүй: ${row.notCovered}`;
+    grid.hidden = true;
+    empty.hidden = false;
+    return;
+  }
+  const { positive, zero, negative } = row.real;
+  counts.textContent = [`Эерэг: ${positive}`, `Сөрөг: ${negative}`, zero > 0 ? `Тэг: ${zero}` : null, `Хамрагдаагүй: ${row.notCovered}`]
+    .filter(Boolean).join(' · ');
+  grid.hidden = false;
+  empty.hidden = true;
+
+  const items = row.realEntries;
+  card.querySelector('.rg-names').replaceChildren(...items.map((it) => el('div', { class: 'rg-name', title: it.bank.name },
+    bankLogo(it.bank, { size: 20 }), el('span', { class: 'rg-name__text', text: shortBankName(it.bank.name) }))));
+  card.querySelector('.rg-vals').replaceChildren(...items.map((it) => el('div', {
+    class: `rg-val ${realColourClass(it.cls)}`, text: formatMNT(it.realGain, { signed: true }),
+  })));
+  const plot = card.querySelector('.rg-plot');
+  plot.style.height = `${items.length * REAL_ROW_PX + REAL_AXIS_PX}px`;
+  const canvas = plot.querySelector('canvas');
+  const values = items.map((it) => it.realGain);
+  // Narrow plots (mobile) get a single interval so the tick labels never overlap.
+  const axisFor = (width) => realAxis(values, width < REAL_NARROW_PX ? 1 : 4);
+  const axis = axisFor(plot.clientWidth);
+  const colour = (it) => (it.cls === 'positive' ? colours.positive : it.cls === 'negative' ? colours.negative : REAL_ZERO_COLOUR);
+
+  upsert(key, canvas, {
+    type: 'bar',
+    data: {
+      labels: items.map((it) => it.bank.name),
+      datasets: [{
+        label: 'Бодит өгөөж (₮)',
+        data: values,
+        backgroundColor: items.map(colour),
+        hoverBackgroundColor: items.map(colour),
+        borderWidth: 0,
+        borderRadius: 3,
+        borderSkipped: 'start',
+        barThickness: REAL_BAR_PX,
+      }],
+    },
+    options: {
+      indexAxis: 'y',
+      animation: false,
+      layout: { padding: { top: 0, bottom: 0, left: 0, right: 2 } },
+      onResize: (chart, size) => {
+        const next = axisFor(size.width);
+        const x = chart.options.scales.x;
+        if (x.min === next.min && x.max === next.max && x.ticks.stepSize === next.step) return;
+        Object.assign(x, { min: next.min, max: next.max });
+        x.ticks.stepSize = next.step;
+        chart.update('none');
+      },
+      scales: {
+        x: {
+          min: axis.min,
+          max: axis.max,
+          title: { display: true, text: 'Бодит өгөөж (₮)', font: { size: 11, weight: '600' }, padding: { top: 2, bottom: 0 } },
+          ticks: { stepSize: axis.step, maxRotation: 0, autoSkip: true, align: 'inner', padding: 4, font: { size: 11 }, callback: (v) => compactMNT(v) },
+          grid: {
+            drawTicks: false,
+            color: (c) => (c.tick.value === 0 ? 'transparent' : 'rgba(148, 163, 184, 0.1)'),
+          },
+          border: { display: false },
+          afterFit: (scale) => { scale.height = REAL_AXIS_PX; },
+        },
+        y: { display: false, grid: { display: false } },
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          callbacks: {
+            title: (c) => items[c[0].dataIndex].bank.name,
+            label: (c) => `Бодит өгөөж: ${formatMNT(items[c.dataIndex].realGain, { signed: true })}`,
+          },
+        },
+      },
+    },
+    plugins: [zeroLinePlugin],
+  });
+  canvas.setAttribute('aria-label', `${row.months} сарын бодит мөнгөн өгөөж (₮), ихээс бага руу: ${items
+    .map((it) => `${it.bank.name} ${formatMNT(it.realGain, { signed: true })}`).join('; ')}.`);
+}
+
+/**
+ * Week 5 final (user-approved): four horizontal bar charts of each bank's real
+ * money gain over the whole term (engine `realGainLoss` = todayValue − principal).
+ * Hidden with no empty space when inflation is off; the four Chart.js instances
+ * are reused on updates and destroyed when hidden.
+ */
+export function renderRealCharts(container, model, { enabled, startText }) {
+  if (!enabled || !chartsAvailable()) {
+    model.rows.forEach((r) => destroy(`real-${r.months}`));
+    container.replaceChildren();
+    container.hidden = true;
+    return;
+  }
+  container.hidden = false;
+  applyDefaults();
+  const colours = { positive: token('--positive', '#34D399'), negative: token('--negative', '#FB7185') };
+  let grid = container.querySelector('.rs-grid');
+  if (!grid) {
+    grid = el('div', { class: 'rs-grid' });
+    container.replaceChildren(
+      el('h3', { class: 'rs-title', text: 'Инфляц тооцсон бодит өгөөжийн харьцуулалт' }),
+      el('p', { class: 'section__sub rs-sub' }),
+      grid,
+      el('p', { class: 'rs-legend' },
+        el('span', { class: 'rs-key rs-seg--pos' }), 'эерэг ',
+        el('span', { class: 'rs-key rs-seg--neg' }), 'сөрөг ',
+        el('span', { class: 'rs-key rs-seg--zero' }), 'тэг'),
+      el('p', { class: 'tc-note', text: 'Бодит өгөөж = инфляцаар тохируулсан өнөөгийн худалдан авах чадвар − үндсэн дүн (хугацааны нийт, ₮); мөнгөн урсгал бүрийг өөрийн огноонд дефляцласан. Ангилал: жилчилсэн бодит өгөөж |r| < 0.005 нэгж хувь бол «тэг». Инфляцын утга нь түүхэн ажиглалт эсвэл таны оруулсан сценари — ирээдүйн баталгаа биш.' }));
+  }
+  const methods = model.methods.length ? model.methods.join(', ') : '—';
+  container.querySelector('.rs-sub').textContent = `Үндсэн дүн ${formatMNT(model.principal)} · жилийн инфляц ${formatPercent(model.inflation * 100)} · тооцооллын арга ${methods}${model.illustrative ? ' (жишээ тооцоо)' : ''} · эхлэх огноо ${startText}`;
+  model.rows.forEach((row) => {
+    let card = grid.querySelector(`.rs-card[data-months="${row.months}"]`);
+    if (!card) { card = realCard(row.months); grid.append(card); }
+    updateRealCard(card, row, colours);
+  });
 }
 
 // ---------------------------------------------------------------- 2. term curve

@@ -427,45 +427,6 @@ export function renderTermCompare(container, model, { selectedMonths, startText,
     el('p', { class: 'tc-note', text: 'Цэвэр орлого = 10%-ийн татварын дараах хүүгийн орлого. Зөрүү = хамгийн өндөр − хамгийн бага. Тэнцүү орлоготой банкуудыг бүгдийг харуулна. Эрэмбэд ороогүй банк (хүү зарлаагүй, нийлмэл хүү, тусгай нөхцөл) хамрагдахгүй; зарлаагүй хүүг 0% гэж тооцоогүй.' }));
 }
 
-/** «Инфляц ба бодит өгөөж»: shown only while «Инфляц тооцох» is on (no empty space otherwise). */
-export function renderRealSummary(container, model, { enabled }) {
-  container.hidden = !enabled;
-  if (!enabled) { container.replaceChildren(); return; }
-  const pct = (n, total) => (total > 0 ? (n / total) * 100 : 0);
-  const cards = model.rows.map((r) => {
-    if (r.empty) {
-      return el('div', { class: 'rs-card' }, el('h4', { class: 'rs-term', text: `${r.months} сар` }),
-        el('p', { class: 'rs-empty', text: 'Харьцуулах санал байхгүй' }),
-        el('p', { class: 'rs-line', text: `Хамрагдаагүй: ${r.notCovered} банк` }));
-    }
-    const { positive, zero, negative } = r.real;
-    const label = `Эерэг ${positive}, тэг ${zero}, сөрөг ${negative} (нийт ${r.covered})`;
-    return el('div', { class: 'rs-card' },
-      el('h4', { class: 'rs-term', text: `${r.months} сар` }),
-      el('p', { class: 'rs-main' },
-        el('strong', { class: negative > 0 ? 'is-negative' : '', text: `${negative} / ${r.covered}` }),
-        el('span', { text: ' сөрөг бодит өгөөжтэй' })),
-      el('div', { class: 'rs-stack', role: 'img', 'aria-label': label },
-        positive > 0 && el('span', { class: 'rs-seg rs-seg--pos', style: `width:${pct(positive, r.covered)}%` }),
-        zero > 0 && el('span', { class: 'rs-seg rs-seg--zero', style: `width:${pct(zero, r.covered)}%` }),
-        negative > 0 && el('span', { class: 'rs-seg rs-seg--neg', style: `width:${pct(negative, r.covered)}%` })),
-      el('dl', { class: 'rs-list' },
-        el('div', {}, el('dt', { text: 'Хамрагдсан' }), el('dd', { text: String(r.covered) })),
-        el('div', {}, el('dt', { text: 'Эерэг' }), el('dd', { class: positive > 0 ? 'is-positive' : '', text: String(positive) })),
-        zero > 0 && el('div', {}, el('dt', { text: 'Тэг' }), el('dd', { text: String(zero) })),
-        el('div', {}, el('dt', { text: 'Хамрагдаагүй' }), el('dd', { text: String(r.notCovered) }))));
-  });
-  container.replaceChildren(
-    el('h3', { class: 'rs-title', text: 'Инфляц ба бодит өгөөж' }),
-    el('p', { class: 'section__sub', text: `Жилийн инфляц ${formatPercent(model.inflation * 100)} · банк бүрийн жилчилсэн бодит өгөөжөөр (Фишер) ангилав; бүхэлчлэхээс өмнөх утгаар, |r| < 0.005 нэгж хувь бол «тэг».` }),
-    el('div', { class: 'rs-grid' }, cards),
-    el('p', { class: 'rs-legend' },
-      el('span', { class: 'rs-key rs-seg--pos' }), 'эерэг ',
-      el('span', { class: 'rs-key rs-seg--zero' }), 'тэг ',
-      el('span', { class: 'rs-key rs-seg--neg' }), 'сөрөг'),
-    el('p', { class: 'tc-note', text: 'Инфляцын утга нь өнгөрсөн хугацааны (түүхэн) ажиглалт эсвэл таны оруулсан сценари. Ирээдүйн инфляцын баталгаа биш.' }));
-}
-
 // ---------------------------------------------------------------- ranking
 
 /** `slots.head` receives the heading, `slots.body` the table. */
