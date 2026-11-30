@@ -13,7 +13,7 @@ export const COMPARE_TERMS = Object.freeze([3, 6, 12, 24]);
 export const NET_TIE_TOLERANCE = 0.005;
 
 /**
- * Real return classification (research method, WEEK5_PHASE3_REPORT §1): the
+ * Real return classification (research method, README «Тооцооллын аргачлал»): the
  * full-precision annualized real return is «zero» when it would round to 0.00 %,
  * i.e. |r| < 0.005 percentage points = 0.00005 as a fraction.
  */

@@ -19,16 +19,16 @@ Thumbs.db
 
 # Хөгжүүлэлтийн дүрэм, завсрын тайлан: үндсэн .md-ээс зөвхөн README.md нийтлэгдэнэ.
 # Тооцооны дүрэм ба өгөгдлийн хамрах хүрээг docs/codebook.md-д нэгтгэсэн.
+# 5-р долоо хоногийн арга зүй, үр дүнгийн товчлолыг README.md-д оруулсан; WEEK5_*.md бүгд локал.
 /*.md
 !/README.md
-# 5-р долоо хоногийн нийтлэх арга зүй, үр дүн (бусад WEEK5_*.md локал)
-!/WEEK5_RESEARCH_METHOD.md
-!/WEEK5_PHASE3_REPORT.md
+# Үндсэн хавтсанд үлдсэн хуучин нэртэй баталгаажуулалтын файл (одоо reports/week5/calculation_validation.*)
+/WEEK5_*
 /.claude/
 
 # Туршилт (кодыг js/-д нэгтгэсэн), тайлан ба screenshot
 /experiments/
-# reports/: зөвхөн 5-р долоо хоногийн 4 CSV ба судалгааны 3 графикийг нийтэлнэ
+# reports/: зөвхөн 5-р долоо хоногийн 4 CSV, Excel баталгаажуулалт (xlsx + csv) ба судалгааны 3 графикийг нийтэлнэ
 /reports/*
 !/reports/week5/
 /reports/week5/*
@@ -36,6 +36,8 @@ Thumbs.db
 !/reports/week5/term_comparison.csv
 !/reports/week5/min_max_comparison.csv
 !/reports/week5/inflation_analysis.csv
+!/reports/week5/calculation_validation.xlsx
+!/reports/week5/calculation_validation.csv
 !/reports/week5/figures/
 /reports/week5/figures/*
 !/reports/week5/figures/SA1_net_income.png

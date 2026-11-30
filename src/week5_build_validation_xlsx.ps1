@@ -1,10 +1,10 @@
 ﻿$ErrorActionPreference = 'Stop'
-# Builds WEEK5_CALC_VALIDATION.xlsx with Microsoft Excel (COM). Usage: powershell -File src\week5_build_validation_xlsx.ps1
+# Builds reports/week5/calculation_validation.xlsx with Microsoft Excel (COM). Usage: powershell -File src\week5_build_validation_xlsx.ps1
 $root = Split-Path -Parent $PSScriptRoot
-$out  = Join-Path $root 'WEEK5_CALC_VALIDATION.xlsx'
+$out  = Join-Path $root 'reports\week5\calculation_validation.xlsx'
 $png  = Join-Path $root 'reports\week5\figures\excel_validation.png'
 
-# Dashboard values: computeOffer output recorded in WEEK5_CALC_VALIDATION.csv (start 2026-11-27)
+# Dashboard values: computeOffer output recorded in reports/week5/calculation_validation.csv (start 2026-11-27)
 $tests = @(
   @{n='TEST1'; p=10000000; r=14; m=12; q=12.9; mfNet=1260000.0000000002; mfReal=-0.26572187776793266; actNet=1260000.0000000002; actReal=-0.26572187776793266},
   @{n='TEST2'; p=5000000;  r=12; m=6;  q=12.9; mfNet=270000;             mfReal=-1.6017714791851545;  actNet=267780.82191780827; actReal=-1.684624312612737},
@@ -21,7 +21,7 @@ function Set-Hdr($row, $labels) { for ($i=0; $i -lt $labels.Count; $i++) { $c=$w
 
 $ws.Cells.Item(1,1).Value2 = 'Тооцооны баталгаажуулалт: Excel томьёо ба dashboard (computeOffer)'
 $ws.Cells.Item(1,1).Font.Bold = $true; $ws.Cells.Item(1,1).Font.Size = 13
-$ws.Cells.Item(2,1).Value2 = 'Шар нүд = оролт (өөрчилж болно). Бусад тоог Excel-ийн томьёо бодно. Dashboard-ийн утга нь computeOffer-ийн 2026-11-27-ны гаралт (WEEK5_CALC_VALIDATION.csv). Татвар 10%.'
+$ws.Cells.Item(2,1).Value2 = 'Шар нүд = оролт (өөрчилж болно). Бусад тоог Excel-ийн томьёо бодно. Dashboard-ийн утга нь computeOffer-ийн 2026-11-27-ны гаралт (reports/week5/calculation_validation.csv). Татвар 10%.'
 
 # Inputs
 $ws.Cells.Item(4,1).Value2 = '1. Оролт'; $ws.Cells.Item(4,1).Font.Bold = $true
