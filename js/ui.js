@@ -514,6 +514,7 @@ export function renderRanking(slots, result, state, onSelect, { onExport } = {})
 const MARKS = [
   { key: 'demo', short: 'DEMO', legend: 'DEMO өгөгдөл — баталгаажаагүй' },
   { key: 'recheck', short: 'ДН', legend: 'Дахин нягтлах шаардлагатай — хүү судлаачийн нягталсан snapshot-оос өөрчлөгдсөн' },
+  { key: 'verified', short: '✓', legend: 'Судлаач нягталсан — хүүг банкны албан ёсны хуудастай гараар тулгаж, дэлгэцийн зургаар баримтжуулсан (D19)' },
   { key: 'evidence', short: 'ЭХ?', legend: 'Автомат файл-нотолгоо дутуу — PARTIAL эсвэл NOT VERIFIED (source_check.csv; судлаачийн нягталтаас тусдаа)' },
   { key: 'mapped', short: '≈', legend: '≈ тааруулсан — өдрөөр зарласан хугацааг D1 хүснэгтээр сартай тааруулсан' },
   { key: 'range', short: 'И', legend: 'Сарын интервал — банк хугацааны интервалд нэг хүү зарласан' },
@@ -530,7 +531,10 @@ function rowMarks(entry) {
   return [
     f.demo && with_('demo'),
     f.research && entry.evidence?.researcher !== 'VERIFIED' && with_('recheck', `Дахин нягтлах шаардлагатай: ${entry.evidence?.researcherNote ?? ''}`),
-    entry.evidence && entry.evidence.result !== 'PASS' && with_('evidence', `Автомат файл-нотолгоо: ${entry.evidence.result}`),
+    f.research && entry.evidence?.researcher === 'VERIFIED' && with_('verified', `Судлаач нягталсан: ${entry.evidence.researcherNote ?? ''}`),
+    // D20: the automated file evidence stays in the data-quality section; in the ranking table it is
+    // shown only when the researcher's manual check does not cover the cell (never upgraded to PASS).
+    entry.evidence && entry.evidence.result !== 'PASS' && entry.evidence.researcher !== 'VERIFIED' && with_('evidence', `Автомат файл-нотолгоо: ${entry.evidence.result}`),
     f.mapped && with_('mapped', `≈ тааруулсан: ${entry.sourceTerm} → ${entry.match.months} сар`),
     f.monthRange && with_('range', `Сарын интервал: ${entry.sourceTerm} → ${entry.match.months} сар`),
     f.amountBonus && with_('bonus', `Үндсэн ${formatPercent(entry.offer.baseAnnualPercent)} + дүнгийн нэмэгдэл ${formatPercent(entry.offer.bonusPercent)}`),
